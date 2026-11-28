@@ -71,8 +71,8 @@ mogura logs dev
 | `mogura restart <name>` | 再起動 |
 | `mogura status [name]` | 状態確認 |
 | `mogura list` | 一覧 |
-| `mogura enable <name>` | 自動起動有効 |
-| `mogura disable <name>` | 自動起動無効 |
+| `mogura enable <name>` | 自動起動を有効化して開始 |
+| `mogura disable <name>` | 自動起動を無効化して停止 |
 | `mogura logs <name>` | ログ表示 |
 | `mogura upgrade [name]` | plistを最新設定で再生成 |
 
@@ -103,6 +103,14 @@ mogura logs dev
 - `RunAtLoad: true` - ログイン時自動起動
 - `KeepAlive: true` - プロセス終了時に自動再起動
 - `ThrottleInterval: 10` - 再起動間隔 10秒
+
+### 自動起動の有効・無効
+
+`KeepAlive: true` の LaunchAgent は `RunAtLoad: false` にしても読み込まれた時点で起動するため、自動起動の制御には launchd の disabled 設定（`launchctl enable` / `launchctl disable`）を使用しています。
+
+- `mogura disable <name>` は launchd 上でジョブを無効化し、実行中であれば停止します。この設定は再ログイン後も維持されます
+- `mogura enable <name>` は launchd 上でジョブを有効化し、トンネルを開始します
+- `mogura start <name>` は自動起動の設定を変更せずにトンネルを開始します。無効化されたトンネルを一時的に使いたい場合に利用できます
 
 ### SSH 接続オプション
 

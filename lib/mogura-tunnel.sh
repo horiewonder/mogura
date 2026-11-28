@@ -111,8 +111,9 @@ cmd_remove() {
         launchd_unload "$name"
     fi
 
-    # Remove plist
+    # Remove plist and clear launchd "disabled" override so a re-added tunnel starts clean
     remove_plist "$name"
+    launchctl enable "$(get_launchd_service_target "$name")"
 
     # Remove config
     local conf

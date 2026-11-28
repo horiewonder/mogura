@@ -130,6 +130,12 @@ get_launchd_label() {
     echo "${LAUNCHD_LABEL_PREFIX}.${name}"
 }
 
+# Get launchd service target (e.g. gui/501/com.mogura.tunnel.dev)
+get_launchd_service_target() {
+    local name="$1"
+    echo "gui/$(id -u)/$(get_launchd_label "$name")"
+}
+
 # Get log file path
 get_log_path() {
     local name="$1"
