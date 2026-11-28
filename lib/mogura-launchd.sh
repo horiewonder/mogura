@@ -18,6 +18,13 @@ generate_plist() {
     log_file="$(get_log_path "$name")"
     err_file="$(get_err_path "$name")"
 
+    # Keep RunAtLoad in sync with the tunnel's auto-start setting
+    load_tunnel_config "$name"
+    local run_at_load="false"
+    if [[ "$ENABLED" == "true" ]]; then
+        run_at_load="true"
+    fi
+
     cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -32,7 +39,7 @@ generate_plist() {
         <string>${name}</string>
     </array>
     <key>RunAtLoad</key>
-    <true/>
+    <${run_at_load}/>
     <key>KeepAlive</key>
     <true/>
     <key>ThrottleInterval</key>
@@ -84,7 +91,9 @@ launchd_load() {
         return 0
     fi
 
-    launchctl load -w "$plist"
+    # -F loads the job even if auto-start is disabled, without changing that setting.
+    # (-w would clear the launchd "disabled" override and silently re-enable auto-start.)
+    launchctl load -F "$plist"
     info "Started tunnel: ${name}"
 }
 
@@ -158,62 +167,75 @@ launchd_get_status() {
     fi
 }
 
-# Enable auto-start (RunAtLoad)
+# Persist auto-start setting to plist (RunAtLoad), launchd override and tunnel config.
+#
+# Because the plist uses KeepAlive=true, RunAtLoad alone does not prevent launchd
+# from starting the job at login. The launchd "disabled" override is what actually
+# controls whether the job gets loaded, so it is the source of truth.
+launchd_set_auto_start() {
+    local name="$1"
+    local enabled="$2" # "true" or "false"
+    local plist
+    local service_target
+    local conf
+
+    plist="$(get_plist_path "$name")"
+    service_target="$(get_launchd_service_target "$name")"
+    conf="$(get_tunnel_config_path "$name")"
+
+    if [[ ! -f "$plist" ]]; then
+        die "LaunchAgent plist not found: ${plist}"
+    fi
+
+    /usr/libexec/PlistBuddy -c "Set :RunAtLoad ${enabled}" "$plist"
+
+    if [[ "$enabled" == "true" ]]; then
+        launchctl enable "$service_target"
+    else
+        launchctl disable "$service_target"
+    fi
+
+    if [[ -f "$conf" ]]; then
+        sed -i '' "s/^ENABLED=.*/ENABLED=\"${enabled}\"/" "$conf"
+    fi
+}
+
+# Enable auto-start and start the tunnel
 launchd_enable() {
     local name="$1"
-    local plist
-    plist="$(get_plist_path "$name")"
 
-    if [[ ! -f "$plist" ]]; then
-        die "LaunchAgent plist not found: ${plist}"
-    fi
-
-    # Use PlistBuddy to set RunAtLoad to true
-    /usr/libexec/PlistBuddy -c "Set :RunAtLoad true" "$plist"
+    launchd_set_auto_start "$name" "true"
     info "Enabled auto-start for: ${name}"
 
-    # Update config
-    local conf
-    conf="$(get_tunnel_config_path "$name")"
-    if [[ -f "$conf" ]]; then
-        sed -i '' 's/^ENABLED=.*/ENABLED="true"/' "$conf"
-    fi
+    launchd_load "$name"
 }
 
-# Disable auto-start (RunAtLoad)
+# Disable auto-start and stop the tunnel (otherwise KeepAlive keeps reconnecting)
 launchd_disable() {
     local name="$1"
-    local plist
-    plist="$(get_plist_path "$name")"
 
-    if [[ ! -f "$plist" ]]; then
-        die "LaunchAgent plist not found: ${plist}"
-    fi
-
-    # Use PlistBuddy to set RunAtLoad to false
-    /usr/libexec/PlistBuddy -c "Set :RunAtLoad false" "$plist"
+    launchd_set_auto_start "$name" "false"
     info "Disabled auto-start for: ${name}"
 
-    # Update config
-    local conf
-    conf="$(get_tunnel_config_path "$name")"
-    if [[ -f "$conf" ]]; then
-        sed -i '' 's/^ENABLED=.*/ENABLED="false"/' "$conf"
+    if launchd_is_running "$name"; then
+        launchd_unload "$name"
     fi
 }
 
-# Check if auto-start is enabled
+# Check if auto-start is enabled (i.e. not disabled via launchd override)
 launchd_is_enabled() {
     local name="$1"
     local plist
+    local label
+
     plist="$(get_plist_path "$name")"
+    label="$(get_launchd_label "$name")"
 
     if [[ ! -f "$plist" ]]; then
         return 1
     fi
 
-    local run_at_load
-    run_at_load=$(/usr/libexec/PlistBuddy -c "Print :RunAtLoad" "$plist" 2>/dev/null || echo "false")
-
-    [[ "$run_at_load" == "true" ]]
+    # Output format: "com.mogura.tunnel.dev" => disabled (older macOS: => true)
+    ! launchctl print-disabled "gui/$(id -u)" \
+        | grep -Eq "\"${label//./\\.}\" => (disabled|true)$"
 }
