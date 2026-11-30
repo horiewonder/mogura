@@ -117,6 +117,14 @@ mogura logs dev
 - `ServerAliveInterval=15` - 15秒ごとにサーバーに生存確認
 - `ServerAliveCountMax=3` - 3回失敗で切断（約45秒で検知）
 - `TCPKeepAlive=yes` - TCP層でもキープアライブ
+- `ControlMaster=yes` / `ControlPersist=no` - トンネルの SSH プロセスを多重化のマスターとしてフォアグラウンドで動かす
+
+### ControlMaster との併用
+
+`~/.ssh/config` で `ControlMaster` / `ControlPersist` を設定している場合でも、mogura の SSH プロセスはバックグラウンドに切り離されず、LaunchAgent の管理下で動作します。`ControlPath` は `~/.ssh/config` の設定をそのまま使うため、同じホストへの `ssh` や `scp` は mogura の接続を使い回せます。
+
+- `mogura stop` するとマスター接続が切れるため、その接続を使い回している SSH セッションも切断されます
+- mogura の起動前に同じホストのマスター接続が存在する場合、mogura は多重化せずに単独で接続します
 
 ## アンインストール
 
