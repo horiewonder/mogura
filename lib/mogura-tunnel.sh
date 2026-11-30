@@ -21,7 +21,15 @@ tunnel_connect() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] Connecting to ${SSH_HOST}..."
 
     # Execute SSH with tunnel-optimized options
+    #
+    # ControlMaster=yes + ControlPersist=no: become the multiplexing master in the
+    # foreground. With ControlPersist set (e.g. in ~/.ssh/config), the master forks
+    # into the background and launchd loses track of it, which causes a respawn
+    # loop and leaves the master running after `mogura stop`. Other ssh sessions
+    # can still reuse this connection via the ControlPath from ~/.ssh/config.
     exec /usr/bin/ssh -N \
+        -o ControlMaster=yes \
+        -o ControlPersist=no \
         -o ExitOnForwardFailure=yes \
         -o ServerAliveInterval=15 \
         -o ServerAliveCountMax=3 \
